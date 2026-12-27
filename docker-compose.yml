@@ -1,0 +1,46 @@
+# docker-compose.yml
+# Starts the services our pipeline needs, each in its own container.
+# Run:  docker compose up -d            -> starts Postgres only
+#       docker compose --profile dashboard up -d  -> Postgres + Metabase
+
+services:
+
+  # ---------- 1. PostgreSQL: our data warehouse ----------
+  postgres:
+    image: postgres:16                 # official open-source Postgres, version 16
+    container_name: citibike_postgres
+    environment:                       # values come from the .env file
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"                    # host port : container port
+    volumes:
+      - pgdata:/var/lib/postgresql/data          # keeps data when the container restarts
+      - ./sql/init:/docker-entrypoint-initdb.d   # .sql files here run ONCE, on first start
+    healthcheck:                       # lets other services wait until Postgres is ready
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------- 2. Metabase: open-source dashboard tool ----------
+  # Only starts with "--profile dashboard", so it doesn't use memory until we need it.
+  metabase:
+    image: metabase/metabase:latest
+    container_name: citibike_metabase
+    profiles: ["dashboard"]
+    ports:
+      - "3000:3000"                    # open http://localhost:3000 (Codespaces forwards it)
+    volumes:
+      - metabase_data:/metabase-data   # saves your dashboards and settings
+    environment:
+      MB_DB_FILE: /metabase-data/metabase.db
+    depends_on:
+      postgres:
+        condition: service_healthy     # wait for Postgres before starting
+
+# Named volumes = storage managed by Docker that survives "docker compose down"
+volumes:
+  pgdata:
+  metabase_data:
